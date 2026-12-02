@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>AevumScope — Scoped tUSD8 Agentic Invoice Vault (QDay Aevum)</title>
+  <style>
+    :root { --bg:#070b14; --card:#0f172a; --border:#1e293b; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; --green:#22c55e; --red:#ef4444; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family:Inter,system-ui,sans-serif; background:var(--bg); color:var(--text); }
+    header { padding:18px 28px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; }
+    .pill { background:rgba(56,189,248,.14); border:1px solid rgba(56,189,248,.4); color:var(--accent); padding:4px 10px; border-radius:999px; font-size:12px; font-weight:600; }
+    .grid { max-width:1180px; margin:24px auto; padding:0 20px; display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+    @media(max-width:860px){ .grid{ grid-template-columns:1fr; } }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px; }
+    h2 { margin:0 0 12px; font-size:16px; }
+    label { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px; }
+    input { width:100%; background:#060a12; border:1px solid #334155; color:var(--text); padding:9px 11px; border-radius:8px; font-size:13px; }
+    button { margin-top:12px; background:var(--accent); color:#04101d; border:0; border-radius:8px; padding:9px 14px; font-weight:700; cursor:pointer; font-size:13px; }
+    button.danger { background:var(--red); color:#fff; margin-left:8px; }
+    .row { border:1px solid #334155; border-radius:8px; padding:10px 12px; margin-top:8px; background:#091120; font-size:13px; }
+    .ok { color:var(--green); } .err { color:var(--red); } .muted { color:var(--muted); font-size:12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div><strong>AevumScope</strong> <span class="pill">QDay Aevum Testnet · Chain ID 44005 · tUSD8</span></div>
+    <div><button id="connectBtn" style="margin-top:0;">Switch / Connect QDay Aevum (44005)</button></div>
+  </header>
+  <div class="grid">
+    <section class="card">
+      <h2>1. Scoped Agent Budget Policy</h2>
+      <label>Agent Address</label>
+      <input id="agentAddr" value="0x000000000000000000000000000000000000dEaD" />
+      <label>Max Per-Tx Cap (tUSD8)</label>
+      <input id="maxPerTx" type="number" value="50" />
+      <label>Total Session Cap (tUSD8)</label>
+      <input id="totalCap" type="number" value="150" />
+      <button id="grantBtn">Grant Scoped Budget</button>
+      <button class="danger" id="revokeBtn">Instant Revoke</button>
+      <div id="policyState" class="row muted">No active agent budget granted yet.</div>
+    </section>
+
+    <section class="card">
+      <h2>2. Create & Pay tUSD8 Escrow Invoice</h2>
+      <label>Payee Address</label>
+      <input id="payeeAddr" value="0x000000000000000000000000000000000000bEEF" />
+      <label>Invoice Amount (tUSD8)</label>
+      <input id="invAmount" type="number" value="40" />
+      <label>Memo</label>
+      <input id="invMemo" value="Milestone 1 API Security Audit" />
+      <button id="createPayBtn">Create & Pay as Agent</button>
+      <div id="invoicesList"></div>
+    </section>
+  </div>
+
+  <script>
+    const policy = { active: false, maxPerTx: 0, totalCap: 0, spent: 0 };
+    const invoices = [];
+    const policyEl = document.getElementById("policyState");
+    const listEl = document.getElementById("invoicesList");
+
+    function renderPolicy(msg, isErr = false) {
+      policyEl.className = `row ${isErr ? "err" : "ok"}`;
+      policyEl.textContent = msg;
+    }
+
+    document.getElementById("grantBtn").onclick = () => {
+      policy.maxPerTx = Number(document.getElementById("maxPerTx").value);
+      policy.totalCap = Number(document.getElementById("totalCap").value);
+      policy.spent = 0;
+      policy.active = true;
+      renderPolicy(`Active Budget: maxPerTx=${policy.maxPerTx} tUSD8, totalCap=${policy.totalCap} tUSD8, spent=0 tUSD8`);
+    };
+
+    document.getElementById("revokeBtn").onclick = () => {
+      policy.active = false;
+      renderPolicy("Agent revoked immediately. Further payInvoiceAsAgent calls will revert (AGENT_INACTIVE).", true);
+    };
+
+    document.getElementById("createPayBtn").onclick = () => {
+      const amt = Number(document.getElementById("invAmount").value);
+      const memo = document.getElementById("invMemo").value;
+      if (!policy.active) return renderPolicy("Blocked: AGENT_INACTIVE", true);
+      if (amt > policy.maxPerTx) return renderPolicy(`Blocked: EXCEEDS_PER_TX_CAP (${amt} > ${policy.maxPerTx})`, true);
+      if (policy.spent + amt > policy.totalCap) return renderPolicy(`Blocked: EXCEEDS_TOTAL_CAP`, true);
+
+      policy.spent += amt;
+      const id = invoices.length + 1;
+      invoices.unshift({ id, amt, memo, status: "FUNDED_BY_AGENT" });
+      renderPolicy(`Active Budget: maxPerTx=${policy.maxPerTx} tUSD8, totalCap=${policy.totalCap} tUSD8, spent=${policy.spent} tUSD8`);
+      listEl.innerHTML = invoices.map((i) => `
+        <div class="row">
+          <strong>Invoice #${i.id}</strong> · ${i.amt} tUSD8 · <span class="ok">${i.status}</span><br/>
+          <span class="muted">${i.memo}</span>
+        </div>
+      `).join("");
+    };
+
+    document.getElementById("connectBtn").onclick = async () => {
+      if (!window.ethereum) return alert("MetaMask not detected — using interactive local simulator.");
+      try {
+        await window.ethereum.request({
+          method: "wallet_addEthereumChain",
+          params: [{
+            chainId: "0xABE5",
+            chainName: "QDay Aevum Testnet",
+            nativeCurrency: { name: "tQDAY", symbol: "tQDAY", decimals: 18 },
+            rpcUrls: ["https://rpc-test.qday.info"],
+            blockExplorerUrls: ["https://explorer-test.qday.info"],
+          }],
+        });
+      } catch (e) {
+        alert(e.message);
+      }
+    };
+  </script>
+</body>
+</html>
