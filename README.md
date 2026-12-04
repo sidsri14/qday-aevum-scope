@@ -19,3 +19,7 @@ npm install
 npm run compile
 npm test
 ```
+
+## Live Demo & Video
+- **Live Interactive Demo**: https://sidsri14.github.io/qday-aevum-scope/
+- **Walkthrough Video**: https://youtu.be/MusqAYKBSKY
